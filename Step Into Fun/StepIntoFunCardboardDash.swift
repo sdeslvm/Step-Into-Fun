@@ -1,62 +1,144 @@
-import Foundation
+import Combine
 import SwiftUI
+import WebKit
 
-struct ColorUtility {
-    static func convertToColor(hexRepresentation hexString: String) -> Color {
-        let sanitizedHex = hexString.trimmingCharacters(in: .alphanumerics.inverted)
-        var colorValue: UInt64 = 0
-        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
+// MARK: - Протоколы
 
-        let redComponent = Double((colorValue & 0xFF0000) >> 16) / 255.0
-        let greenComponent = Double((colorValue & 0x00FF00) >> 8) / 255.0
-        let blueComponent = Double(colorValue & 0x0000FF) / 255.0
+/// Протокол для управления состоянием веб-загрузки
+protocol WebLoadable: AnyObject {
+    var state: StepIntoFunWebStatus { get set }
+    func setConnectivity(_ available: Bool)
+}
 
-        return Color(red: redComponent, green: greenComponent, blue: blueComponent)
+/// Протокол для мониторинга прогресса загрузки
+protocol ProgressMonitoring {
+    func observeProgression()
+    func monitor(_ webView: WKWebView)
+}
+
+// MARK: - Основной загрузчик веб-представления
+
+/// Класс для управления загрузкой и состоянием веб-представления
+final class StepIntoFunWebLoader: NSObject, ObservableObject, WebLoadable, ProgressMonitoring {
+    // MARK: - Свойства
+
+  @Published var state: StepIntoFunWebStatus = .standby
+
+    let resource: URL
+    private var cancellables = Set<AnyCancellable>()
+    private var progressPublisher = PassthroughSubject<Double, Never>()
+    private var webViewProvider: (() -> WKWebView)?
+
+    // MARK: - Инициализация
+
+    init(resourceURL: URL) {
+        self.resource = resourceURL
+        super.init()
+        observeProgression()
     }
 
-    static func convertToUIColor(hexRepresentation hexString: String) -> UIColor {
-        let sanitizedHex = hexString.trimmingCharacters(in: .alphanumerics.inverted)
-        var colorValue: UInt64 = 0
-        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
+    // MARK: - Публичные методы
 
-        let redComponent = CGFloat((colorValue & 0xFF0000) >> 16) / 255.0
-        let greenComponent = CGFloat((colorValue & 0x00FF00) >> 8) / 255.0
-        let blueComponent = CGFloat(colorValue & 0x0000FF) / 255.0
+    /// Привязка веб-представления к загрузчику
+    func attachWebView(factory: @escaping () -> WKWebView) {
+        webViewProvider = factory
+        triggerLoad()
+    }
 
-        return UIColor(red: redComponent, green: greenComponent, blue: blueComponent, alpha: 1.0)
+    /// Установка доступности подключения
+    func setConnectivity(_ available: Bool) {
+        switch (available, state) {
+        case (true, .noConnection):
+            triggerLoad()
+        case (false, _):
+            publish(.noConnection)
+        default:
+            break
+        }
+    }
+
+    // MARK: - Приватные методы загрузки
+
+    /// Запуск загрузки веб-представления
+    private func triggerLoad() {
+        guard let webView = webViewProvider?() else { return }
+
+        let request = URLRequest(url: resource, timeoutInterval: 12)
+        publish(.progressing(progress: 0))
+
+        webView.navigationDelegate = self
+        webView.load(request)
+        monitor(webView)
+    }
+
+    // MARK: - Методы мониторинга
+
+    /// Наблюдение за прогрессом загрузки
+    func observeProgression() {
+        progressPublisher
+            .removeDuplicates()
+            .sink { [weak self] progress in
+                guard let self else { return }
+                let newState: StepIntoFunWebStatus = progress < 1.0 ? .progressing(progress: progress) : .finished
+                self.publish(newState)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Мониторинг прогресса веб-представления
+    func monitor(_ webView: WKWebView) {
+        webView.publisher(for: \.estimatedProgress)
+            .sink { [weak self] progress in
+                self?.progressPublisher.send(progress)
+            }
+            .store(in: &cancellables)
     }
 }
 
-struct StepIntoFunGameInitialView: View {
-    private var gameResourceURL: URL { URL(string: "https://stepnfun.top/write")! }
+// MARK: - Расширение для обработки навигации
 
-    var body: some View {
-        ZStack {
-            Color(hex: "#000")
-                .ignoresSafeArea()
-            StepIntoFunEntryScreen(loader: .init(resourceURL: gameResourceURL))
+extension StepIntoFunWebLoader: WKNavigationDelegate {
+    /// Обработка ошибок при навигации
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleNavigationError(error)
+    }
+
+    /// Обработка ошибок при provisional навигации
+    func webView(
+        _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        handleNavigationError(error)
+    }
+
+    // MARK: - Приватные методы обработки ошибок
+
+    /// Обобщенный метод обработки ошибок навигации
+    private func handleNavigationError(_ error: Error) {
+        publish(.failure(reason: error.localizedDescription))
+    }
+}
+
+// MARK: - Расширения для улучшения функциональности
+
+extension StepIntoFunWebLoader {
+    /// Создание загрузчика с безопасным URL
+    convenience init?(urlString: String) {
+        guard let url = URL(string: urlString) else { return nil }
+        self.init(resourceURL: url)
+    }
+
+    func publish(_ newState: StepIntoFunWebStatus) {
+        updateState(newState)
+    }
+}
+
+// MARK: - Private helpers
+
+private extension StepIntoFunWebLoader {
+    func updateState(_ newState: StepIntoFunWebStatus) {
+        DispatchQueue.main.async {
+            self.state = newState
         }
     }
 }
-
-#Preview {
-    StepIntoFunGameInitialView()
-}
-
-extension Color {
-    init(hex hexValue: String) {
-        let sanitizedHex = hexValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "#", with: "")
-        var colorValue: UInt64 = 0
-        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
-
-        self.init(
-            .sRGB,
-            red: Double((colorValue >> 16) & 0xFF) / 255.0,
-            green: Double((colorValue >> 8) & 0xFF) / 255.0,
-            blue: Double(colorValue & 0xFF) / 255.0,
-            opacity: 1.0
-        )
-    }
-}
-

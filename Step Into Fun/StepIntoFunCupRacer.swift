@@ -1,79 +1,51 @@
 import Foundation
-import WebKit
+import SwiftUI
 
-class StepIntoFunWebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-    private let callback: (StepIntoFunWebStatus) -> Void
-    private var didStart = false
+struct StepIntoFunEntryScreen: View {
+    @StateObject private var loader: StepIntoFunWebLoader
 
-    init(onStatus: @escaping (StepIntoFunWebStatus) -> Void) {
-        self.callback = onStatus
+    init(loader: StepIntoFunWebLoader) {
+        _loader = StateObject(wrappedValue: loader)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if !didStart { callback(.progressing(progress: 0.0)) }
-    }
-
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        didStart = false
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        callback(.finished)
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        callback(.failure(reason: error.localizedDescription))
-    }
-
-    func webView(
-        _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-        withError error: Error
-    ) {
-        callback(.failure(reason: error.localizedDescription))
-    }
-
-    func webView(
-        _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-    ) {
-        if navigationAction.navigationType == .other && webView.url != nil {
-            didStart = true
+    var body: some View {
+        ZStack {
+            StepIntoFunWebViewBox(loader: loader)
+                .opacity(loader.state == .finished ? 1 : 0.5)
+            switch loader.state {
+            case .progressing(let percent):
+                StepIntoFunProgressIndicator(value: percent)
+            case .failure(let err):
+                StepIntoFunErrorIndicator(err: err)  // err теперь String
+            case .noConnection:
+                StepIntoFunOfflineIndicator()
+            default:
+                EmptyView()
+            }
         }
-        decisionHandler(.allow)
     }
+}
 
-    // MARK: - WKUIDelegate методы для поддержки камеры и микрофона
-
-    func webView(
-        _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
-        decisionHandler: @escaping (WKPermissionDecision) -> Void
-    ) {
-        // Автоматически разрешаем доступ к камере и микрофону
-        decisionHandler(.grant)
+private struct StepIntoFunProgressIndicator: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { geo in
+            StepIntoFunLoadingOverlay(progress: value)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .background(Color.black)
+        }
     }
+}
 
-    @available(iOS 15.0, *)
-    func webView(
-        _ webView: WKWebView,
-        requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
-        initiatedByFrame frame: WKFrameInfo,
-        decisionHandler: @escaping (WKPermissionDecision) -> Void
-    ) {
-        decisionHandler(.grant)
+private struct StepIntoFunErrorIndicator: View {
+    let err: String  // было Error, стало String
+    var body: some View {
+        Text("Ошибка: \(err)").foregroundColor(.red)
     }
+}
 
-    func webView(
-        _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void
-    ) {
-        completionHandler()
-    }
-
-    func webView(
-        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-        initiatedByFrame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void
-    ) {
-        completionHandler(true)
+private struct StepIntoFunOfflineIndicator: View {
+    var body: some View {
+        Text("Нет соединения").foregroundColor(.gray)
     }
 }

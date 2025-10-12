@@ -1,52 +1,141 @@
-import Foundation
 import SwiftUI
+import UIKit
+import WebKit
 
-struct StepIntoFunEntryScreen: View {
-    @StateObject private var loader: StepIntoFunWebLoader
+// MARK: - Протоколы и расширения
 
-    init(loader: StepIntoFunWebLoader) {
-        _loader = StateObject(wrappedValue: loader)
+/// Протокол для создания градиентных представлений
+protocol GradientProviding {
+    func createGradientLayer() -> CAGradientLayer
+}
+
+// MARK: - Улучшенный контейнер с градиентом
+
+/// Кастомный контейнер с градиентным фоном
+final class GradientContainerView: UIView, GradientProviding {
+    // MARK: - Приватные свойства
+
+    private let gradientLayer = CAGradientLayer()
+
+    // MARK: - Инициализаторы
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupView()
     }
 
-    var body: some View {
-        ZStack {
-            StepIntoFunWebViewBox(loader: loader)
-                .opacity(loader.state == .finished ? 1 : 0.5)
-            switch loader.state {
-            case .progressing(let percent):
-                StepIntoFunProgressIndicator(value: percent)
-            case .failure(let err):
-                StepIntoFunErrorIndicator(err: err)  // err теперь String
-            case .noConnection:
-                StepIntoFunOfflineIndicator()
-            default:
-                EmptyView()
-            }
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setupView()
+    }
+
+    // MARK: - Методы настройки
+
+    private func setupView() {
+        layer.insertSublayer(createGradientLayer(), at: 0)
+    }
+
+    /// Создание градиентного слоя
+    func createGradientLayer() -> CAGradientLayer {
+        let layer = CAGradientLayer()
+        layer.colors = [
+            UIColor(hex: "#1BD8FD").cgColor,
+            UIColor(hex: "#0FC9FA").cgColor,
+        ]
+        layer.startPoint = CGPoint(x: 0, y: 0)
+        layer.endPoint = CGPoint(x: 1, y: 1)
+        return layer
+    }
+
+    // MARK: - Обновление слоя
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+    }
+}
+
+// MARK: - Расширения для цветов
+
+extension UIColor {
+    /// Инициализатор цвета из HEX-строки с улучшенной обработкой
+    convenience init(hex hexString: String) {
+        let sanitizedHex =
+            hexString
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+            .uppercased()
+
+        var colorValue: UInt64 = 0
+        Scanner(string: sanitizedHex).scanHexInt64(&colorValue)
+
+        let redComponent = CGFloat((colorValue & 0xFF0000) >> 16) / 255.0
+        let greenComponent = CGFloat((colorValue & 0x00FF00) >> 8) / 255.0
+        let blueComponent = CGFloat(colorValue & 0x0000FF) / 255.0
+
+        self.init(red: redComponent, green: greenComponent, blue: blueComponent, alpha: 1.0)
+    }
+}
+
+// MARK: - Представление веб-вида
+
+struct StepIntoFunWebViewBox: UIViewControllerRepresentable {
+    // MARK: - Свойства
+
+    @ObservedObject var loader: StepIntoFunWebLoader
+    var defaultOrientations: UIInterfaceOrientationMask = .landscape
+
+    // MARK: - Координатор
+
+    func makeCoordinator() -> StepIntoFunWebCoordinator {
+        StepIntoFunWebCoordinator { [weak loader] status in
+            loader?.publish(status)
         }
     }
-}
 
-private struct StepIntoFunProgressIndicator: View {
-    let value: Double
-    var body: some View {
-        GeometryReader { geo in
-            StepIntoFunLoadingOverlay(progress: value)
-                .frame(width: geo.size.width, height: geo.size.height)
-                .background(Color.black)
-        }
+    // MARK: - Создание представления
+
+    func makeUIViewController(context: Context) -> StepIntoFunBaseWebViewController {
+        let configuration = createWebViewConfiguration()
+        return StepIntoFunBaseWebViewController(
+            defaultOrientations: defaultOrientations,
+            loader: loader,
+            coordinator: context.coordinator,
+            configuration: configuration
+        )
+    }
+
+    func updateUIViewController(_ uiViewController: StepIntoFunBaseWebViewController, context: Context) {
+        // Left intentionally blank; loader drives updates.
+    }
+
+    // MARK: - Приватные методы настройки
+
+    private func createWebViewConfiguration() -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+
+        // Включаем поддержку медиа-функций
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+
+        // Настройки для доступа к камере и микрофону
+        let preferences = WKWebpagePreferences()
+        preferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences = preferences
+
+        // Additional tuning for smoother loading
+        configuration.suppressesIncrementalRendering = false
+
+        return configuration
     }
 }
 
-private struct StepIntoFunErrorIndicator: View {
-    let err: String  // было Error, стало String
-    var body: some View {
-        Text("Ошибка: \(err)").foregroundColor(.red)
-    }
-}
+// MARK: - Расширение для типов данных
 
-private struct StepIntoFunOfflineIndicator: View {
-    var body: some View {
-        Text("Нет соединения").foregroundColor(.gray)
-    }
+extension String {
+    static let diskCache = WKWebsiteDataTypeDiskCache
+    static let memoryCache = WKWebsiteDataTypeMemoryCache
+    static let cookies = WKWebsiteDataTypeCookies
+    static let localStorage = WKWebsiteDataTypeLocalStorage
 }
-

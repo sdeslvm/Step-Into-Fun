@@ -1,80 +1,130 @@
 import Foundation
+import SwiftUI
+import WebKit
 
-// MARK: - Протоколы и расширения
+// MARK: - Протоколы
 
-/// Протокол для статусов с возможностью сравнения
-protocol WebStatusComparable {
-    func isEquivalent(to other: Self) -> Bool
+/// Протокол для состояний загрузки с расширенной функциональностью
+protocol StepIntoFunLoadStateRepresentable {
+    var type: StepIntoFunLoadState.StateType { get }
+    var percent: Double? { get }
+    var error: String? { get }
+
+    func isEqual(to other: Self) -> Bool
 }
 
-// MARK: - Улучшенное перечисление статусов
+// MARK: - Улучшенная структура состояния загрузки
 
-/// Перечисление статусов веб-соединения с расширенной функциональностью
-enum StepIntoFunWebStatus: Equatable, WebStatusComparable {
-    case standby
-    case progressing(progress: Double)
-    case finished
-    case failure(reason: String)
-    case noConnection
+/// Структура для представления состояний веб-загрузки
+struct StepIntoFunLoadState: Equatable, StepIntoFunLoadStateRepresentable {
+    // MARK: - Перечисление типов состояний
 
-    // MARK: - Пользовательские методы сравнения
+    /// Типы состояний загрузки с порядковым номером
+    enum StateType: Int, CaseIterable {
+        case idle = 0
+        case progress
+        case success
+        case error
+        case offline
 
-    /// Проверка эквивалентности статусов с точным сравнением
-    func isEquivalent(to other: StepIntoFunWebStatus) -> Bool {
-        switch (self, other) {
-        case (.standby, .standby),
-            (.finished, .finished),
-            (.noConnection, .noConnection):
-            return true
-        case let (.progressing(a), .progressing(b)):
-            return abs(a - b) < 0.0001
-        case let (.failure(reasonA), .failure(reasonB)):
-            return reasonA == reasonB
+        /// Человекочитаемое описание состояния
+        var description: String {
+            switch self {
+            case .idle: return "Ожидание"
+            case .progress: return "Загрузка"
+            case .success: return "Успешно"
+            case .error: return "Ошибка"
+            case .offline: return "Нет подключения"
+            }
+        }
+    }
+
+    // MARK: - Свойства
+
+    let type: StateType
+    let percent: Double?
+    let error: String?
+
+    // MARK: - Статические конструкторы
+
+    /// Создание состояния простоя
+    static func idle() -> StepIntoFunLoadState {
+        StepIntoFunLoadState(type: .idle, percent: nil, error: nil)
+    }
+
+    /// Создание состояния прогресса
+    static func progress(_ percent: Double) -> StepIntoFunLoadState {
+        StepIntoFunLoadState(type: .progress, percent: percent, error: nil)
+    }
+
+    /// Создание состояния успеха
+    static func success() -> StepIntoFunLoadState {
+        StepIntoFunLoadState(type: .success, percent: nil, error: nil)
+    }
+
+    /// Создание состояния ошибки
+    static func error(_ err: String) -> StepIntoFunLoadState {
+        StepIntoFunLoadState(type: .error, percent: nil, error: err)
+    }
+
+    /// Создание состояния отсутствия подключения
+    static func offline() -> StepIntoFunLoadState {
+        StepIntoFunLoadState(type: .offline, percent: nil, error: nil)
+    }
+
+    // MARK: - Методы сравнения
+
+    /// Пользовательская реализация сравнения
+    func isEqual(to other: StepIntoFunLoadState) -> Bool {
+        guard type == other.type else { return false }
+
+        switch type {
+        case .progress:
+            return percent == other.percent
+        case .error:
+            return error == other.error
         default:
-            return false
+            return true
         }
     }
 
-    // MARK: - Вычисляемые свойства
+    // MARK: - Реализация Equatable
 
-    /// Текущий прогресс подключения
-    var progress: Double? {
-        guard case let .progressing(value) = self else { return nil }
-        return value
-    }
-
-    /// Индикатор успешного завершения
-    var isSuccessful: Bool {
-        switch self {
-        case .finished: return true
-        default: return false
-        }
-    }
-
-    /// Индикатор наличия ошибки
-    var hasError: Bool {
-        switch self {
-        case .failure, .noConnection: return true
-        default: return false
-        }
+    static func == (lhs: StepIntoFunLoadState, rhs: StepIntoFunLoadState) -> Bool {
+        lhs.isEqual(to: rhs)
     }
 }
 
 // MARK: - Расширения для улучшения функциональности
 
-extension StepIntoFunWebStatus {
-    /// Безопасное извлечение причины ошибки
-    var errorReason: String? {
-        guard case let .failure(reason) = self else { return nil }
-        return reason
+extension StepIntoFunLoadState {
+    /// Проверка текущего состояния
+    var isLoading: Bool {
+        type == .progress
+    }
+
+    /// Проверка успешного состояния
+    var isSuccessful: Bool {
+        type == .success
+    }
+
+    /// Проверка состояния ошибки
+    var hasError: Bool {
+        type == .error
     }
 }
 
-// MARK: - Кастомная реализация Equatable
+// MARK: - Расширение для отладки
 
-extension StepIntoFunWebStatus {
-    static func == (lhs: StepIntoFunWebStatus, rhs: StepIntoFunWebStatus) -> Bool {
-        lhs.isEquivalent(to: rhs)
+extension StepIntoFunLoadState: CustomStringConvertible {
+    /// Строковое представление состояния
+    var description: String {
+        switch type {
+        case .idle: return "Состояние: Ожидание"
+        case .progress: return "Состояние: Загрузка (\(percent?.formatted() ?? "0")%)"
+        case .success: return "Состояние: Успешно"
+        case .error: return "Состояние: Ошибка (\(error ?? "Неизвестная ошибка"))"
+        case .offline: return "Состояние: Нет подключения"
+        }
     }
 }
-

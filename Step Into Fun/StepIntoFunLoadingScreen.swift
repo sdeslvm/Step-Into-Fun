@@ -15,117 +15,62 @@ protocol BackgroundProviding {
 
 struct StepIntoFunLoadingOverlay: View, ProgressDisplayable {
     let progress: Double
-    @State private var pulse = false
-    @State private var rotation: Double = 0
+    @State private var angle: Double = 0
+    @State private var glow: Bool = false
     var progressPercentage: Int { Int(progress * 100) }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // Elegant animated gradient background
+                // Animated gradient background (no images)
                 AngularGradient(
                     gradient: Gradient(colors: [
-                        Color(hex: "#0F1020"),
-                        Color(hex: "#1A1B3A"),
-                        Color(hex: "#23294E"),
-                        Color(hex: "#1A1B3A"),
-                        Color(hex: "#0F1020"),
+                        Color(hex: "#0F2027"),
+                        Color(hex: "#203A43"),
+                        Color(hex: "#2C5364"),
+                        Color(hex: "#0F2027"),
                     ]),
-                    center: .center
+                    center: .center,
+                    angle: .degrees(angle)
                 )
                 .ignoresSafeArea()
-                .rotationEffect(.degrees(rotation))
-                .overlay(
-                    ZStack {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    gradient: Gradient(colors: [Color(hex: "#00D4FF").opacity(0.18), .clear]),
-                                    center: .center,
-                                    startRadius: 0, endRadius: min(geo.size.width, geo.size.height) * 0.4
-                                )
-                            )
-                            .blur(radius: 40)
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    gradient: Gradient(colors: [Color(hex: "#7B68EE").opacity(0.18), .clear]),
-                                    center: .topLeading,
-                                    startRadius: 0, endRadius: min(geo.size.width, geo.size.height) * 0.6
-                                )
-                            )
-                            .offset(x: -geo.size.width * 0.25, y: -geo.size.height * 0.2)
-                            .blur(radius: 50)
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    gradient: Gradient(colors: [Color(hex: "#FF006E").opacity(0.14), .clear]),
-                                    center: .bottomTrailing,
-                                    startRadius: 0, endRadius: min(geo.size.width, geo.size.height) * 0.6
-                                )
-                            )
-                            .offset(x: geo.size.width * 0.28, y: geo.size.height * 0.22)
-                            .blur(radius: 60)
-                    }
-                )
+                .animation(.linear(duration: 10).repeatForever(autoreverses: false), value: angle)
+                .onAppear { angle = 360 }
 
-                VStack(spacing: 24) {
-                    Spacer()
-                    // Title and subtitle
+                VStack(spacing: 28) {
+                    // Circular spinner
+                    StepIntoFunCircularSpinner(progress: progress)
+                        .frame(width: min(geo.size.width, geo.size.height) * 0.32,
+                               height: min(geo.size.width, geo.size.height) * 0.32)
+                        .shadow(color: Color.white.opacity(glow ? 0.35 : 0.1), radius: glow ? 24 : 8)
+                        .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: glow)
+                        .onAppear { glow = true }
+
+                    // English text only
                     VStack(spacing: 8) {
-                        Text("Step Into Fun")
-                            .font(.system(size: 32, weight: .semibold))
+                        Text("Loading...")
+                            .font(.system(size: 24, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
-                            .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
-                        Text("Preparing your experience…")
-                            .font(.system(size: 17, weight: .regular))
+                            .shadow(radius: 1)
+
+                        Text("\(progressPercentage)%")
+                            .font(.system(size: 20, weight: .regular, design: .rounded))
                             .foregroundColor(.white.opacity(0.85))
                     }
-
-                    // Progress and percentage
-                    VStack(spacing: 14) {
-                        StepIntoFunProgressBar(value: progress)
-                            .frame(width: geo.size.width * 0.58, height: 10)
-                        Text("Loading \(progressPercentage)%")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.white.opacity(0.9))
-                    }
-                    .padding(18)
-                    .background(Color.white.opacity(0.06))
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .background(Color.black.opacity(0.18))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(LinearGradient(
+                                gradient: Gradient(colors: [Color.white.opacity(0.25), Color.clear]),
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ), lineWidth: 1)
                     )
-                    .cornerRadius(16)
-                    .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
-
-                    // Tips / status line
-                    Text(hintText)
-                        .font(.system(size: 13))
-                        .foregroundColor(.white.opacity(0.75))
-                        .padding(.top, 8)
-                    Spacer()
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-            }
-            .onAppear {
-                pulse = true
-                withAnimation(.linear(duration: 12).repeatForever(autoreverses: false)) {
-                    rotation = 360
+                    .cornerRadius(14)
                 }
             }
-        }
-    }
-}
-
-private extension StepIntoFunLoadingOverlay {
-    var hintText: String {
-        switch progressPercentage {
-        case 0..<25: return "Initializing modules"
-        case 25..<50: return "Setting up graphics"
-        case 50..<75: return "Optimizing performance"
-        case 75..<100: return "Almost there"
-        default: return "Ready!"
         }
     }
 }
@@ -134,10 +79,15 @@ private extension StepIntoFunLoadingOverlay {
 
 struct StepIntoFunBackground: View, BackgroundProviding {
     func makeBackground() -> some View {
-        Image("background")
-            .resizable()
-            .scaledToFill()
-            .ignoresSafeArea()
+        LinearGradient(
+            gradient: Gradient(colors: [
+                Color(hex: "#0B0F1A"),
+                Color(hex: "#0F172A"),
+                Color(hex: "#111827"),
+            ]),
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        ).ignoresSafeArea()
     }
 
     var body: some View {
@@ -145,183 +95,88 @@ struct StepIntoFunBackground: View, BackgroundProviding {
     }
 }
 
-// MARK: - Индикатор прогресса с анимацией
+// MARK: - Circular Spinner
 
-struct StepIntoFunProgressBar: View {
-    let value: Double
-    @State private var shimmerOffset: CGFloat = -1.0
-    @State private var pulseScale: CGFloat = 1.0
-    @State private var particles: [ProgressParticle] = []
+private struct StepIntoFunCircularSpinner: View {
+    let progress: Double
+    @State private var rotation: Double = 0
 
     var body: some View {
-        GeometryReader { geometry in
-            progressContainer(in: geometry)
-                .onAppear {
-                    startShimmerAnimation()
-                    startPulseAnimation()
-                    generateParticles(width: geometry.size.width)
-                }
-        }
-    }
+        ZStack {
+            // Background track
+            Circle()
+                .stroke(Color.white.opacity(0.08), lineWidth: 10)
 
-    private func progressContainer(in geometry: GeometryProxy) -> some View {
-        ZStack(alignment: .leading) {
-            backgroundTrack(height: geometry.size.height)
-            progressTrack(in: geometry)
-            particleOverlay(in: geometry)
-        }
-    }
-
-    private func backgroundTrack(height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: height / 2)
-            .fill(
-                LinearGradient(
-                    gradient: Gradient(colors: [
-                        Color(hex: "#0A0A0A"), Color(hex: "#1A1A2E"), Color(hex: "#16213E"),
-                    ]),
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .frame(height: height)
-            .overlay(
-                RoundedRectangle(cornerRadius: height / 2)
-                    .stroke(
-                        LinearGradient(
-                            gradient: Gradient(colors: [
-                                Color(hex: "#00D4FF").opacity(0.3),
-                                Color(hex: "#7B68EE").opacity(0.2),
-                            ]),
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        lineWidth: 1.5
-                    )
-            )
-            .shadow(color: Color.black.opacity(0.4), radius: 8, y: 4)
-    }
-
-    private func progressTrack(in geometry: GeometryProxy) -> some View {
-        let width = CGFloat(value) * geometry.size.width
-        let height = geometry.size.height
-
-        return ZStack {
-            // Основной неоновый градиент
-            RoundedRectangle(cornerRadius: height / 2)
-                .fill(
-                    LinearGradient(
+            // Progress ring
+            Circle()
+                .trim(from: 0, to: max(0.02, min(1.0, progress)))
+                .stroke(
+                    AngularGradient(
                         gradient: Gradient(colors: [
-                            Color(hex: "#00D4FF"), Color(hex: "#5B73FF"), Color(hex: "#9D50BB"),
-                            Color(hex: "#FF006E"),
-                        ]),
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(width: width, height: height)
-                .scaleEffect(pulseScale)
-                .shadow(color: Color(hex: "#00D4FF").opacity(0.6), radius: 12, y: 0)
-                .shadow(color: Color(hex: "#5B73FF").opacity(0.4), radius: 20, y: 0)
-
-            // Анимированный блеск
-            RoundedRectangle(cornerRadius: height / 2)
-                .fill(
-                    LinearGradient(
-                        gradient: Gradient(colors: [
-                            Color.clear,
-                            Color.white.opacity(0.8),
-                            Color.clear,
-                        ]),
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(width: width * 0.3, height: height)
-                .offset(x: shimmerOffset * width)
-                .clipped()
-                .frame(width: width, height: height)
-
-            // Внутреннее свечение
-            RoundedRectangle(cornerRadius: height / 2)
-                .fill(
-                    RadialGradient(
-                        gradient: Gradient(colors: [
-                            Color.white.opacity(0.4),
-                            Color.clear,
+                            Color(hex: "#22D3EE"), // cyan
+                            Color(hex: "#6366F1"), // indigo
+                            Color(hex: "#A855F7"), // purple
+                            Color(hex: "#F472B6"), // pink
                         ]),
                         center: .center,
-                        startRadius: 0,
-                        endRadius: height / 2
-                    )
+                        angle: .degrees(rotation)
+                    ),
+                    style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
                 )
-                .frame(width: width, height: height * 0.6)
+                .rotationEffect(.degrees(-90))
+                .shadow(color: Color(hex: "#22D3EE").opacity(0.35), radius: 8)
+                .animation(.easeInOut(duration: 0.25), value: progress)
+
+            // Rotating highlight arc
+            Circle()
+                .trim(from: 0.0, to: 0.12)
+                .stroke(
+                    LinearGradient(
+                        gradient: Gradient(colors: [Color.white.opacity(0.9), Color.clear]),
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                )
+                .rotationEffect(.degrees(rotation))
+                .rotationEffect(.degrees(-90))
+                .blendMode(.screen)
         }
-        .animation(.easeInOut(duration: 0.3), value: value)
-    }
-
-    private func particleOverlay(in geometry: GeometryProxy) -> some View {
-        let width = CGFloat(value) * geometry.size.width
-
-        return ZStack {
-            ForEach(particles.indices, id: \.self) { index in
-                if particles[index].x <= width {
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                gradient: Gradient(colors: [
-                                    Color(hex: "#00D4FF").opacity(0.8),
-                                    Color.clear,
-                                ]),
-                                center: .center,
-                                startRadius: 0,
-                                endRadius: 2
-                            )
-                        )
-                        .frame(width: 4, height: 4)
-                        .position(x: particles[index].x, y: particles[index].y)
-                        .opacity(particles[index].opacity)
-                }
+        .onAppear {
+            withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) {
+                rotation = 360
             }
         }
     }
-
-    private func startShimmerAnimation() {
-        withAnimation(Animation.linear(duration: 2.0).repeatForever(autoreverses: false)) {
-            shimmerOffset = 1.2
-        }
-    }
-
-    private func startPulseAnimation() {
-        withAnimation(Animation.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
-            pulseScale = 1.05
-        }
-    }
-
-    private func generateParticles(width: CGFloat) {
-        particles = (0..<15).map { _ in
-            ProgressParticle(
-                x: CGFloat.random(in: 0...width),
-                y: CGFloat.random(in: 2...8),
-                opacity: Double.random(in: 0.3...0.9)
-            )
-        }
-    }
 }
 
-private struct ProgressParticle {
-    let x: CGFloat
-    let y: CGFloat
-    let opacity: Double
-}
+// MARK: - Previews
 
-// MARK: - Превью
+#if canImport(SwiftUI)
+import SwiftUI
+#endif
 
+// Use availability to keep using the modern #Preview API on iOS 17+ and provide a fallback for older versions
+@available(iOS 17.0, *)
 #Preview("Vertical") {
     StepIntoFunLoadingOverlay(progress: 0.2)
 }
 
-#Preview("Horizontal") {
+@available(iOS 17.0, *)
+#Preview("Horizontal", traits: .landscapeRight) {
     StepIntoFunLoadingOverlay(progress: 0.2)
-        .previewInterfaceOrientation(.landscapeRight)
 }
 
+// Fallback previews for iOS < 17
+struct StepIntoFunLoadingOverlay_Previews: PreviewProvider {
+    static var previews: some View {
+        Group {
+            StepIntoFunLoadingOverlay(progress: 0.2)
+                .previewDisplayName("Vertical (Legacy)")
+
+            StepIntoFunLoadingOverlay(progress: 0.2)
+                .previewDisplayName("Horizontal (Legacy)")
+                .previewLayout(.fixed(width: 812, height: 375)) // Simulate landscape on older previews
+        }
+    }
+}
